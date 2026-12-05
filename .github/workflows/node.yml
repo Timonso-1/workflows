@@ -1,0 +1,89 @@
+# Reusable Workflow für Node-/Next.js-Projekte.
+#
+# Führt nacheinander aus (jeweils nur, wenn das Script in package.json existiert):
+#   lint, typecheck, test, build
+#
+# Aufruf:
+#   jobs:
+#     node:
+#       uses: Timonso-1/workflows/.github/workflows/node.yml@main
+#       with:
+#         build-env: |
+#           DATABASE_URL=mysql://ci:ci@127.0.0.1:3306/ci
+name: Node
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      install-command:
+        type: string
+        default: npm ci
+      scripts:
+        description: npm-Scripts, die ausgeführt werden (fehlende werden übersprungen)
+        type: string
+        default: "lint typecheck test build"
+      build-env:
+        description: Zusätzliche Umgebungsvariablen (KEY=VALUE pro Zeile), z. B. Dummy-Werte für den Build
+        type: string
+        default: ""
+      apt-packages:
+        description: Zusätzliche apt-Pakete (durch Leerzeichen getrennt)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: apt-Pakete installieren
+        if: inputs.apt-packages != ''
+        env:
+          PKGS: ${{ inputs.apt-packages }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q $PKGS
+
+      - name: Build-Umgebung setzen
+        if: inputs.build-env != ''
+        env:
+          BUILD_ENV: ${{ inputs.build-env }}
+        run: printf '%s\n' "$BUILD_ENV" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' >> "$GITHUB_ENV"
+
+      - name: Abhängigkeiten installieren
+        run: ${{ inputs.install-command }}
+
+      - name: Scripts ausführen
+        env:
+          SCRIPTS: ${{ inputs.scripts }}
+        run: |
+          for s in $SCRIPTS; do
+            if jq -e --arg s "$s" '.scripts[$s]' package.json >/dev/null; then
+              echo "::group::npm run $s"
+              npm run "$s"
+              echo "::endgroup::"
+            else
+              echo "Script '$s' nicht vorhanden, übersprungen"
+            fi
+          done

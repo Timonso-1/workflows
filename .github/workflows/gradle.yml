@@ -1,0 +1,196 @@
+# Reusable Workflow für Gradle-Projekte (Paper/Velocity/Fabric-Plugins, Kotlin-Apps, Android).
+#
+# Verhalten je nach Ereignis:
+#   pull_request / push auf andere Branches  -> nur bauen und testen
+#   push auf den Default-Branch              -> bauen + Snapshot-Release "snapshot" auf GitHub (Pre-Release, wird jedes Mal ersetzt)
+#                                               + optional Maven-Snapshot nach repo.timonso.de/snapshots
+#   push eines Tags v*                       -> bauen mit Version aus dem Tag + GitHub-Release
+#                                               + optional Maven-Release nach repo.timonso.de/releases
+#
+# Aufruf (im Projekt-Repo):
+#   jobs:
+#     gradle:
+#       uses: Timonso-1/workflows/.github/workflows/gradle.yml@main
+#       permissions:
+#         contents: write
+#       secrets: inherit
+name: Gradle
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Java-Version für setup-java
+        type: string
+        default: "25"
+      java-distribution:
+        type: string
+        default: temurin
+      working-directory:
+        description: Ordner mit dem Gradle-Wrapper
+        type: string
+        default: "."
+      build-task:
+        description: Gradle-Task(s) für den Build
+        type: string
+        default: build
+      gradle-args:
+        description: Zusätzliche Gradle-Argumente
+        type: string
+        default: ""
+      artifacts:
+        description: Glob(s) für Release-Dateien, durch Leerzeichen getrennt (relativ zum working-directory)
+        type: string
+        default: "build/libs/*.jar */build/libs/*.jar"
+      artifact-exclude:
+        description: Regex für Dateien, die nicht veröffentlicht werden
+        type: string
+        default: "(-plain|-sources|-javadoc|-dev)\\.jar$"
+      prefer-shadow:
+        description: Wenn Shadow-JARs (-all.jar) existieren, nur diese veröffentlichen
+        type: boolean
+        default: true
+      snapshot-release:
+        description: Bei Push auf den Default-Branch ein GitHub-Pre-Release "snapshot" erstellen
+        type: boolean
+        default: true
+      github-release:
+        description: Bei Tag v* ein GitHub-Release erstellen
+        type: boolean
+        default: true
+      version-from-tag:
+        description: Bei Tag v1.2.3 mit -Pversion=1.2.3 bauen
+        type: boolean
+        default: true
+      maven-publish:
+        description: Maven-Publish ausführen (Snapshot auf Default-Branch, Release bei Tag)
+        type: boolean
+        default: false
+      publish-task:
+        type: string
+        default: publish
+    secrets:
+      MAVEN_USER:
+        required: false
+      MAVEN_TOKEN:
+        required: false
+      SWELL_REPO_USER:
+        required: false
+      SWELL_REPO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      has-artifacts: ${{ steps.collect.outputs.count != '0' }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: ${{ inputs.java-distribution }}
+          java-version: ${{ inputs.java-version }}
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+
+      - name: Version bestimmen
+        id: version
+        run: |
+          args=""
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${{ inputs.version-from-tag }}" = "true" ]; then
+            version="${GITHUB_REF_NAME#v}"
+            args="-Pversion=$version"
+          else
+            version="snapshot-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION_ARGS=$args" >> "$GITHUB_ENV"
+
+      - name: Gradle-Wrapper prüfen
+        id: wrapper
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Kein Gradle-Wrapper gefunden, nutze installiertes gradle"
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        run: ${{ steps.wrapper.outputs.cmd }} ${{ inputs.build-task }} $VERSION_ARGS ${{ inputs.gradle-args }} --stacktrace
+
+      - name: Maven publish
+        if: >-
+          inputs.maven-publish && github.event_name == 'push' &&
+          (github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch)
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_USER || secrets.SWELL_REPO_USER }}
+          MAVEN_TOKEN: ${{ secrets.MAVEN_TOKEN || secrets.SWELL_REPO_TOKEN }}
+          SWELL_REPO_USER: ${{ secrets.SWELL_REPO_USER || secrets.MAVEN_USER }}
+          SWELL_REPO_TOKEN: ${{ secrets.SWELL_REPO_TOKEN || secrets.MAVEN_TOKEN }}
+        run: |
+          if [ -z "$MAVEN_USER" ] || [ -z "$MAVEN_TOKEN" ]; then
+            echo "::error::Secrets MAVEN_USER/MAVEN_TOKEN (oder SWELL_REPO_USER/SWELL_REPO_TOKEN) fehlen"
+            exit 1
+          fi
+          ${{ steps.wrapper.outputs.cmd }} ${{ inputs.publish-task }} $VERSION_ARGS ${{ inputs.gradle-args }}
+
+      - name: Release-Dateien sammeln
+        id: collect
+        shell: bash
+        env:
+          EXCLUDE: ${{ inputs.artifact-exclude }}
+        run: |
+          shopt -s nullglob globstar
+          mkdir -p "$RUNNER_TEMP/dist"
+          count=0
+          for f in ${{ inputs.artifacts }}; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            if [ -n "$EXCLUDE" ] && [[ $name =~ $EXCLUDE ]]; then continue; fi
+            cp "$f" "$RUNNER_TEMP/dist/"
+            count=$((count + 1))
+          done
+          # Gibt es Shadow-JARs (-all.jar), werden nur diese veröffentlicht.
+          if [ "${{ inputs.prefer-shadow }}" = "true" ] && ls "$RUNNER_TEMP"/dist/*-all.jar >/dev/null 2>&1; then
+            find "$RUNNER_TEMP/dist" -name '*.jar' ! -name '*-all.jar' -delete
+            count=$(find "$RUNNER_TEMP/dist" -type f | wc -l)
+          fi
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Gesammelte Dateien: $count"
+          ls -la "$RUNNER_TEMP/dist"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outputs.count != '0'
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/*
+          retention-days: 14
+
+  release:
+    name: Release
+    needs: build
+    if: >-
+      github.event_name == 'push' && needs.build.outputs.has-artifacts == 'true' && (
+        (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.github-release) ||
+        (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && inputs.snapshot-release)
+      )
+    uses: Timonso-1/workflows/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+    with:
+      artifact-name: dist
+      version: ${{ needs.build.outputs.version }}

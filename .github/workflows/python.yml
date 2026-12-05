@@ -1,0 +1,64 @@
+# Reusable Workflow für Python-Projekte.
+#
+# Installiert requirements.txt bzw. das Projekt aus pyproject.toml, prüft die Syntax,
+# lintet mit ruff und führt pytest aus, falls Tests vorhanden sind.
+name: Python
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+      working-directory:
+        type: string
+        default: "."
+      ruff:
+        description: ruff check ausführen
+        type: boolean
+        default: true
+      ruff-fail:
+        description: ruff-Fehler lassen den Build fehlschlagen
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e . || echo "::warning::pyproject konnte nicht installiert werden"; fi
+          pip install ruff pytest
+
+      - name: Syntax prüfen
+        run: python -m compileall -q .
+
+      - name: ruff
+        if: inputs.ruff
+        continue-on-error: ${{ !inputs.ruff-fail }}
+        run: ruff check --output-format=github .
+
+      - name: pytest
+        run: |
+          if find . -name 'test_*.py' -o -name '*_test.py' | grep -q .; then
+            pytest
+          else
+            echo "Keine Tests gefunden"
+          fi

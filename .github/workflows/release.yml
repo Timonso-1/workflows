@@ -1,0 +1,73 @@
+# Reusable Workflow: veröffentlicht ein hochgeladenes Artefakt als GitHub-Release.
+#
+#   Tag v*            -> normales Release mit generierten Release Notes
+#   Default-Branch    -> rollierendes Pre-Release "snapshot" (Tag wird auf den aktuellen Commit verschoben)
+#
+# Wird von gradle.yml genutzt, kann aber auch direkt aufgerufen werden, nachdem ein Job
+# ein Artefakt hochgeladen hat.
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name des hochgeladenen Artefakts mit den Release-Dateien
+        type: string
+        default: dist
+      version:
+        description: Anzeigename der Version
+        type: string
+        default: ""
+      snapshot-tag:
+        description: Tag-Name für das rollierende Snapshot-Release
+        type: string
+        default: snapshot
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: GitHub-Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.repository }}-${{ github.ref_type == 'tag' && github.ref_name || inputs.snapshot-tag }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: dist
+
+      - name: Release erstellen (Tag)
+        if: github.ref_type == 'tag'
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
+
+      - name: Snapshot-Release ersetzen
+        if: github.ref_type != 'tag'
+        env:
+          TAG: ${{ inputs.snapshot-tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+          short="${GITHUB_SHA::7}"
+          notes=$(printf 'Automatischer Snapshot-Build von `%s` (Commit %s).\n\nNicht für den Produktivbetrieb gedacht.\n\n%s' \
+            "$GITHUB_REF_NAME" "$short" "${{ github.server_url }}/${{ github.repository }}/commit/${GITHUB_SHA}")
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --latest=false \
+            --title "Snapshot ${VERSION:-$short}" \
+            --notes "$notes"

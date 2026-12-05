@@ -1,0 +1,26 @@
+# Vorlage: .github/workflows/ci.yml in einem Node-/Next.js-Projekt
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: Timonso-1/workflows/.github/workflows/node.yml@main
+    with:
+      node-version: "22"
+
+  automerge:
+    needs: ci
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
+    permissions:
+      contents: write
+      pull-requests: write

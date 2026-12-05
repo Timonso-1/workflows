@@ -1,0 +1,20 @@
+# Vorlage: .github/workflows/ci.yml in einem Python-Projekt
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ci:
+    uses: Timonso-1/workflows/.github/workflows/python.yml@main
+
+  automerge:
+    needs: ci
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
+    permissions:
+      contents: write
+      pull-requests: write

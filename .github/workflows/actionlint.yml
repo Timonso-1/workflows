@@ -1,0 +1,19 @@
+name: actionlint
+
+on:
+  push:
+    paths: [".github/workflows/**", "templates/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: actionlint
+        uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color .github/workflows/*.yml templates/gradle-ci.yml templates/node-ci.yml templates/python-ci.yml

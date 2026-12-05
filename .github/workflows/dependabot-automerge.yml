@@ -1,0 +1,51 @@
+# Reusable Workflow: merged Dependabot-PRs automatisch, wenn der CI-Job davor grün war.
+#
+# Im Projekt-Repo als letzter Job nach dem CI-Job einbinden:
+#   automerge:
+#     needs: ci
+#     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+#     uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
+#     permissions:
+#       contents: write
+#       pull-requests: write
+name: Dependabot Auto-Merge
+
+on:
+  workflow_call:
+    inputs:
+      update-types:
+        description: Erlaubte Update-Typen, durch Leerzeichen getrennt
+        type: string
+        default: "version-update:semver-patch"
+      merge-method:
+        description: squash, merge oder rebase
+        type: string
+        default: squash
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    name: Auto-Merge
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v3
+
+      - name: Mergen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          TYPE: ${{ steps.meta.outputs.update-type }}
+          ALLOWED: ${{ inputs.update-types }}
+          METHOD: ${{ inputs.merge-method }}
+        run: |
+          if [[ " $ALLOWED " == *" $TYPE "* ]]; then
+            gh pr merge "$PR" "--$METHOD" --delete-branch
+          else
+            echo "Update-Typ '$TYPE' wird nicht automatisch gemerged."
+            gh pr comment "$PR" --body "Major-Update ($TYPE) – bitte manuell prüfen."
+          fi
