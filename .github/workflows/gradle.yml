@@ -174,7 +174,8 @@ jobs:
             count=$((count + 1))
           done
           # Gibt es Shadow-JARs (-all.jar), werden nur diese veröffentlicht.
-          if [ "${{ inputs.prefer-shadow }}" = "true" ] && ls "$RUNNER_TEMP"/dist/*-all.jar >/dev/null 2>&1; then
+          shadow=("$RUNNER_TEMP"/dist/*-all.jar)
+          if [ "${{ inputs.prefer-shadow }}" = "true" ] && [ ${#shadow[@]} -gt 0 ]; then
             find "$RUNNER_TEMP/dist" -name '*.jar' ! -name '*-all.jar' -delete
             count=$(find "$RUNNER_TEMP/dist" -type f | wc -l)
           fi

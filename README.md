@@ -74,6 +74,7 @@ jobs:
 | `scripts` | `lint typecheck test build` | Auszuführende npm-Scripts |
 | `build-env` | – | `KEY=VALUE` pro Zeile, z. B. Dummy-Werte für `next build` |
 | `apt-packages` | – | Zusätzliche Systempakete |
+| `github-token` | `false` | `GITHUB_TOKEN` für GitHub-API-Aufrufe im Build bereitstellen |
 
 ## Hinweise
 

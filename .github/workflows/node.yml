@@ -32,6 +32,10 @@ on:
         description: Zusätzliche Umgebungsvariablen (KEY=VALUE pro Zeile), z. B. Dummy-Werte für den Build
         type: string
         default: ""
+      github-token:
+        description: GITHUB_TOKEN des Workflows als Umgebungsvariable bereitstellen (z. B. für GitHub-API-Aufrufe im Build)
+        type: boolean
+        default: false
       apt-packages:
         description: Zusätzliche apt-Pakete (durch Leerzeichen getrennt)
         type: string
@@ -77,6 +81,7 @@ jobs:
       - name: Scripts ausführen
         env:
           SCRIPTS: ${{ inputs.scripts }}
+          GITHUB_TOKEN: ${{ inputs.github-token && github.token || '' }}
         run: |
           for s in $SCRIPTS; do
             if jq -e --arg s "$s" '.scripts[$s]' package.json >/dev/null; then
