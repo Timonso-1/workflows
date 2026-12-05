@@ -11,7 +11,7 @@ Zentrale, wiederverwendbare GitHub-Actions-Workflows für alle Repos unter `Timo
 | `release.yml` | GitHub-Release aus einem Build-Artefakt (rollierendes `snapshot` oder Tag-Release) |
 | `node.yml` | Node/Next.js: `lint`, `typecheck`, `test`, `build` – jeweils nur, wenn das Script existiert |
 | `python.yml` | Python: Installation, Syntax-Check, ruff, pytest |
-| `dependabot-automerge.yml` | Merged Dependabot-PRs (Standard: nur Patch-Updates), sobald die CI grün ist |
+| `dependabot-automerge.yml` | Merged Dependabot-PRs (Standard: nur Patch-Updates), sobald die CI grün ist, und startet danach `ci.yml` auf dem Ziel-Branch neu |
 
 ## Release-Verhalten (`gradle.yml`)
 

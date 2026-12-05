@@ -17,12 +17,19 @@ on:
         description: Erlaubte Update-Typen, durch Leerzeichen getrennt
         type: string
         default: "version-update:semver-patch"
+      dispatch-workflows:
+        description: >-
+          Workflows, die nach dem Merge auf dem Ziel-Branch gestartet werden (durch Leerzeichen getrennt).
+          Nötig, weil Merges über GITHUB_TOKEN keine push-Workflows auslösen.
+        type: string
+        default: ci.yml
       merge-method:
         description: squash, merge oder rebase
         type: string
         default: squash
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -42,9 +49,16 @@ jobs:
           TYPE: ${{ steps.meta.outputs.update-type }}
           ALLOWED: ${{ inputs.update-types }}
           METHOD: ${{ inputs.merge-method }}
+          DISPATCH: ${{ inputs.dispatch-workflows }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [[ " $ALLOWED " == *" $TYPE "* ]]; then
             gh pr merge "$PR" "--$METHOD" --delete-branch
+            for wf in $DISPATCH; do
+              echo "Starte $wf auf $BASE"
+              gh workflow run "$wf" --ref "$BASE" || echo "::warning::$wf konnte nicht gestartet werden"
+            done
           else
             echo "Update-Typ '$TYPE' wird nicht automatisch gemerged."
             gh pr comment "$PR" --body "Major-Update ($TYPE) – bitte manuell prüfen."

@@ -138,7 +138,7 @@ jobs:
 
       - name: Maven publish
         if: >-
-          inputs.maven-publish && github.event_name == 'push' &&
+          inputs.maven-publish && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           (github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch)
         env:
           MAVEN_USER: ${{ secrets.MAVEN_USER || secrets.SWELL_REPO_USER }}
@@ -178,6 +178,10 @@ jobs:
             find "$RUNNER_TEMP/dist" -name '*.jar' ! -name '*-all.jar' -delete
             count=$(find "$RUNNER_TEMP/dist" -type f | wc -l)
           fi
+          if [ "$count" = "0" ]; then
+            found=$(find . -path '*/build/*' -name '*.jar' -not -path '*/.gradle/*' -not -path '*/tmp/*' | head -20 | tr '\n' ' ')
+            echo "::warning title=Keine Release-Dateien::Pattern '${{ inputs.artifacts }}' trifft nichts. Gefundene JARs: ${found:-keine}"
+          fi
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Gesammelte Dateien: $count"
           ls -la "$RUNNER_TEMP/dist"
@@ -193,7 +197,7 @@ jobs:
     name: Release
     needs: build
     if: >-
-      github.event_name == 'push' && needs.build.outputs.has-artifacts == 'true' && (
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.build.outputs.has-artifacts == 'true' && (
         (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.github-release) ||
         (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && inputs.snapshot-release)
       )
