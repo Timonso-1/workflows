@@ -64,6 +64,7 @@ jobs:
 | `snapshot-release` | `true` | Pre-Release `snapshot` auf dem Default-Branch |
 | `github-release` | `true` | Release bei Tag `v*` |
 | `maven-publish` | `false` | Maven-Publish ausführen |
+| `publish-command` | – | Eigener Publish-Befehl (z. B. für mehrere Builds) |
 
 ### Wichtige Inputs `node.yml`
 

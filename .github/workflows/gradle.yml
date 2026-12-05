@@ -69,6 +69,10 @@ on:
       publish-task:
         type: string
         default: publish
+      publish-command:
+        description: Eigener Publish-Befehl statt "gradlew <publish-task>" ($VERSION_ARGS enthält ggf. -Pversion)
+        type: string
+        default: ""
     secrets:
       MAVEN_USER:
         required: false
@@ -141,12 +145,17 @@ jobs:
           MAVEN_TOKEN: ${{ secrets.MAVEN_TOKEN || secrets.SWELL_REPO_TOKEN }}
           SWELL_REPO_USER: ${{ secrets.SWELL_REPO_USER || secrets.MAVEN_USER }}
           SWELL_REPO_TOKEN: ${{ secrets.SWELL_REPO_TOKEN || secrets.MAVEN_TOKEN }}
+          PUBLISH_COMMAND: ${{ inputs.publish-command }}
         run: |
           if [ -z "$MAVEN_USER" ] || [ -z "$MAVEN_TOKEN" ]; then
             echo "::error::Secrets MAVEN_USER/MAVEN_TOKEN (oder SWELL_REPO_USER/SWELL_REPO_TOKEN) fehlen"
             exit 1
           fi
-          ${{ steps.wrapper.outputs.cmd }} ${{ inputs.publish-task }} $VERSION_ARGS ${{ inputs.gradle-args }}
+          if [ -n "$PUBLISH_COMMAND" ]; then
+            eval "$PUBLISH_COMMAND"
+          else
+            ${{ steps.wrapper.outputs.cmd }} ${{ inputs.publish-task }} $VERSION_ARGS ${{ inputs.gradle-args }}
+          fi
 
       - name: Release-Dateien sammeln
         id: collect
