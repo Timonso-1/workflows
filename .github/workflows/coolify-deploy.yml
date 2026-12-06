@@ -1,0 +1,75 @@
+# Wiederverwendbarer Deploy-Trigger fuer Coolify.
+#
+# Aufruf aus einem Repo, nach gruenem CI-Job und nur auf dem Default-Branch:
+#
+#   deploy:
+#     needs: [ci]
+#     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+#     uses: Timonso-1/workflows/.github/workflows/coolify-deploy.yml@main
+#     secrets: inherit
+#
+# Benoetigte Secrets im aufrufenden Repo:
+#   COOLIFY_WEBHOOK  https://<coolify>/api/v1/deploy?uuid=<app-uuid>&force=false
+#   COOLIFY_TOKEN    Coolify-API-Token mit der Berechtigung "Deploy"
+# Optional, wenn Coolify hinter Cloudflare Access liegt:
+#   CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (Service Token)
+name: Coolify Deploy
+
+on:
+  workflow_call:
+    secrets:
+      COOLIFY_WEBHOOK:
+        required: true
+      COOLIFY_TOKEN:
+        required: true
+      CF_ACCESS_CLIENT_ID:
+        required: false
+      CF_ACCESS_CLIENT_SECRET:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: coolify-deploy-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Trigger Coolify deployment
+        env:
+          COOLIFY_WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          # Secrets pasted from a browser often carry spaces, line breaks or quotes.
+          url=$(printf "%s" "$COOLIFY_WEBHOOK" | tr -d "[:space:]\"'")
+          token=$(printf "%s" "$COOLIFY_TOKEN" | tr -d "[:space:]\"'")
+          if [ -z "$url" ] || [ -z "$token" ]; then
+            echo "::error::COOLIFY_WEBHOOK or COOLIFY_TOKEN secret is missing"
+            exit 1
+          fi
+          case "$url" in
+            https://*/api/v1/deploy?uuid=*) ;;
+            *)
+              echo "::error::COOLIFY_WEBHOOK must look like https://<coolify>/api/v1/deploy?uuid=<app-uuid>&force=false"
+              exit 1
+              ;;
+          esac
+          cf_args=()
+          if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+            cf_args=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+          fi
+          echo "Deploying via $(printf "%s" "$url" | cut -d/ -f3)"
+          # No -L: a redirect (for example to a Cloudflare login page) must fail the job.
+          code=$(curl -sS --max-time 60 -o /tmp/coolify-response.json -w "%{http_code}" \
+            -X POST -H "Authorization: Bearer $token" "${cf_args[@]}" "$url")
+          cat /tmp/coolify-response.json
+          echo
+          if [ "$code" != "200" ]; then
+            echo "::error::Coolify answered HTTP $code instead of 200 (a 302 usually means Cloudflare Access blocks the request)"
+            exit 1
+          fi
